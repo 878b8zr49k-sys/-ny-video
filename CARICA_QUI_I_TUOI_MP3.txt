@@ -1,3 +1,0 @@
-Carica in questa cartella almeno un file audio in formato MP3.
-Per esempio: audio1.mp3 e audio2.mp3.
-Questo file di istruzioni puoi lasciarlo oppure eliminarlo.
