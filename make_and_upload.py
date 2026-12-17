@@ -11,21 +11,32 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-# Impostazioni: modificabili da GitHub Actions Variables.
+# Configurazione tramite GitHub Actions Variables.
 HOURS = float(os.getenv("DURATION_HOURS", "1"))
-PRIVACY = os.getenv("PRIVACY", "private")  # private / unlisted / public
-VIDEOS_PER_RUN = 6
+PRIVACY = os.getenv("PRIVACY", "private")
+VIDEOS_PER_RUN = int(os.getenv("VIDEOS_PER_RUN", "6"))
 VIDEOS_PER_AUDIO = 3
 
-if HOURS <= 0 or HOURS > 12:
-    raise SystemExit("DURATION_HOURS deve essere maggiore di 0 e non superiore a 12.")
+if not 0 < HOURS <= 12:
+    raise SystemExit("DURATION_HOURS deve essere > 0 e <= 12.")
 if PRIVACY not in {"private", "unlisted", "public"}:
     raise SystemExit("PRIVACY deve essere private, unlisted oppure public.")
+if not 1 <= VIDEOS_PER_RUN <= 6:
+    raise SystemExit("VIDEOS_PER_RUN deve essere compreso tra 1 e 6.")
 
 STATE_FILE = Path("state.json")
 USED_FILE = Path("used_ids.txt")
-IMAGE_FILE = Path("img.jpg")
 OUTPUT_FILE = Path("out.mp4")
+
+# Modifica questa lista per cambiare le immagini cercate.
+IMAGE_THEMES = [
+    "New York skyline at night",
+    "rainy forest landscape",
+    "ocean waves coastline",
+    "mountain landscape",
+    "cozy cabin fireplace",
+    "starry night sky",
+]
 
 
 def load_state():
@@ -39,138 +50,128 @@ def load_state():
             "titles": list(data.get("titles", [])),
         }
     except (ValueError, TypeError):
-        raise SystemExit("state.json non è valido. Ripristina il formato iniziale prima di continuare.")
+        raise SystemExit("state.json non è valido: correggilo prima di avviare il workflow.")
 
 
 def save_state(state):
-    STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    STATE_FILE.write_text(
+        json.dumps(state, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
 
 
-def http_get(url, headers=None):
-    request = urllib.request.Request(url, headers=headers or {})
-    with urllib.request.urlopen(request, timeout=90) as response:
+def http_get(url, headers=None, timeout=90):
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "NYVideoAutomation/1.0 (Openverse API client)",
+            **(headers or {}),
+        },
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 
 
-def unsplash_request(url, key):
-    return http_get(url, {
-        "Authorization": f"Client-ID {key}",
-        "Accept-Version": "v1",
-    })
+def image_extension(data):
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith((b"RIFF",)) and data[8:12] == b"WEBP":
+        return ".webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    return None
 
 
+def load_used_ids():
+    if not USED_FILE.exists():
+        return set()
+    return {
+        line.strip().split("|", 1)[0]
+        for line in USED_FILE.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
 
-# MODIFICA QUI I TEMI DELLE IMMAGINI
-IMAGE_THEMES = [
-    "New York skyline at night",
-    "rainy forest",
-    "ocean waves",
-    "mountain landscape",
-    "cozy cabin with fireplace",
-    "starry night sky",
-]
 
 def choose_new_image():
-    key = os.environ.get("UNSPLASH_KEY")
-    if not key:
-        raise SystemExit("Manca il GitHub Secret UNSPLASH_KEY.")
+    used = load_used_ids()
+    themes = IMAGE_THEMES[:]
+    random.shuffle(themes)
 
-    used = set(USED_FILE.read_text(encoding="utf-8").split()) if USED_FILE.exists() else set()
-    theme = random.choice(IMAGE_THEMES)
+    # Openverse è un indice: si accettano solo CC0, Public Domain Mark e CC BY.
+    # Sono escluse licenze non commerciali, NoDerivatives e ShareAlike.
+    allowed_licenses = {"cc0", "pdm", "by"}
 
-    for _ in range(12):
-        query = urllib.parse.urlencode({
-            "query": theme,
-            "orientation": "landscape",
-            "per_page": 30,
-            "page": random.randint(1, 10),
+    for theme in themes:
+        params = urllib.parse.urlencode({
+            "q": theme,
+            "license": ",".join(sorted(allowed_licenses)),
+            "license_type": "commercial",
+            "page_size": 20,
+            "mature": "false",
+            "filter_dead": "true",
         })
-        data = json.loads(unsplash_request(
-            "https://api.unsplash.com/search/photos?" + query, key
-        ).decode("utf-8"))
+        api_url = "https://api.openverse.org/v1/images/?" + params
 
-        for photo in data.get("results", []):
-            photo_id = photo.get("id")
-            if not photo_id or photo_id in used:
+        try:
+            payload = json.loads(http_get(api_url, timeout=45).decode("utf-8"))
+        except Exception as exc:
+            print(f"Ricerca Openverse non riuscita per '{theme}': {exc}", flush=True)
+            continue
+
+        results = payload.get("results", [])
+        random.shuffle(results)
+
+        for item in results:
+            image_id = str(item.get("id") or "")
+            license_code = str(item.get("license") or "").lower()
+            image_url = item.get("url")
+            landing_url = item.get("foreign_landing_url") or item.get("detail_url")
+            license_url = item.get("license_url")
+
+            if (
+                not image_id
+                or image_id in used
+                or license_code not in allowed_licenses
+                or not image_url
+                or not landing_url
+                or not license_url
+            ):
                 continue
 
-            download_url = photo.get("links", {}).get("download_location")
-            if download_url:
-                unsplash_request(download_url, key)
+            try:
+                data = http_get(image_url, timeout=90)
+                extension = image_extension(data)
+                if not extension or len(data) < 10_000:
+                    continue
 
-            image_url = photo.get("urls", {}).get("regular") or photo.get("urls", {}).get("raw")
-            if not image_url:
+                image_path = Path("openverse_image" + extension)
+                image_path.write_bytes(data)
+
+                creator = (item.get("creator") or "Autore non indicato").strip()
+                title = (item.get("title") or "Immagine").strip()
+                credit = (
+                    f"Immagine: {title}. Autore: {creator}. "
+                    f"Fonte: {landing_url}. Licenza: {license_code.upper()} "
+                    f"({license_url})."
+                )
+
+                # Registra l'ID solo dopo aver scaricato correttamente il file.
+                with USED_FILE.open("a", encoding="utf-8") as file:
+                    file.write(image_id + "\n")
+
+                print(f"Immagine scelta: {title} | tema: {theme} | licenza: {license_code}", flush=True)
+                return str(image_path), credit, theme
+
+            except Exception as exc:
+                print(f"Download immagine non riuscito ({image_id}): {exc}", flush=True)
                 continue
 
-            separator = "&" if "?" in image_url else "?"
-            image_url += separator + urllib.parse.urlencode({
-                "w": 1920, "h": 1080, "fit": "crop", "auto": "format"
-            })
-            IMAGE_FILE.write_bytes(http_get(image_url))
-
-            with USED_FILE.open("a", encoding="utf-8") as file:
-                file.write(photo_id + "\n")
-
-            user = photo.get("user", {})
-            credit_name = user.get("name", "Photographer")
-            credit_link = user.get("links", {}).get("html", "https://unsplash.com")
-            photo_link = photo.get("links", {}).get("html", "https://unsplash.com")
-            credit = f"Photo by {credit_name} on Unsplash: {photo_link} (profile: {credit_link})"
-
-            return str(IMAGE_FILE), credit, theme
-
-    raise SystemExit("Non ho trovato una nuova immagine.")
-
-
-    used = set(USED_FILE.read_text(encoding="utf-8").split()) if USED_FILE.exists() else set()
-    searches = [
-        "new york skyline",
-        "manhattan skyline",
-        "new york city night",
-        "new york rooftop view",
-    ]
-
-    for _ in range(12):
-        query = urllib.parse.urlencode({
-            "query": random.choice(searches),
-            "orientation": "landscape",
-            "per_page": 30,
-            "page": random.randint(1, 10),
-        })
-        data = json.loads(unsplash_request(
-            "https://api.unsplash.com/search/photos?" + query, key
-        ).decode("utf-8"))
-
-        for photo in data.get("results", []):
-            photo_id = photo.get("id")
-            if not photo_id or photo_id in used:
-                continue
-
-            # Notifica il download secondo le linee guida Unsplash.
-            download_url = photo.get("links", {}).get("download_location")
-            if download_url:
-                unsplash_request(download_url, key)
-
-            image_url = photo.get("urls", {}).get("regular") or photo.get("urls", {}).get("raw")
-            if not image_url:
-                continue
-
-            separator = "&" if "?" in image_url else "?"
-            image_url += separator + urllib.parse.urlencode({
-                "w": 1920, "h": 1080, "fit": "crop", "auto": "format"
-            })
-            IMAGE_FILE.write_bytes(http_get(image_url))
-            with USED_FILE.open("a", encoding="utf-8") as file:
-                file.write(photo_id + "\n")
-
-            user = photo.get("user", {})
-            credit_name = user.get("name", "Unsplash photographer")
-            credit_link = user.get("links", {}).get("html", "https://unsplash.com")
-            photo_link = photo.get("links", {}).get("html", "https://unsplash.com")
-            credit = f"Photo by {credit_name} on Unsplash: {photo_link} (profile: {credit_link})"
-            return str(IMAGE_FILE), credit
-
-    raise SystemExit("Non ho trovato una nuova immagine. Riprova più tardi.")
+    raise SystemExit(
+        "Openverse non ha restituito immagini utilizzabili per i temi disponibili. "
+        "Il workflow si ferma senza caricare questo video."
+    )
 
 
 def choose_audio(audio_files, state):
@@ -190,11 +191,10 @@ def choose_audio(audio_files, state):
 def make_metadata(hours, previous_titles, credit, video_number, theme):
     adjectives = [
         "relaxing", "calm", "peaceful", "cozy",
-        "soothing", "chill", "dreamy", "quiet"
+        "soothing", "chill", "dreamy", "quiet",
     ]
     theme_name = theme.title()
-theme_tag = "".join(ch for ch in theme.lower().replace(" ", "") if ch.isalnum())[:30]
-    ]
+    theme_tag = "".join(ch for ch in theme.lower().replace(" ", "") if ch.isalnum())[:30]
 
     title = None
     for _ in range(300):
@@ -206,25 +206,27 @@ theme_tag = "".join(ch for ch in theme.lower().replace(" ", "") if ch.isalnum())
         title = f"{theme_name} | {hours:g}h relaxing video {random.randint(1000, 9999)}"
 
     descriptions = [
-    f"Relax with {hours:g} hours of {theme} views.",
-    f"Enjoy a peaceful {hours:g}-hour atmosphere featuring {theme}.",
-    f"Slow down with {hours:g} hours of calm {theme} scenery.",
-]
+        f"Relax with {hours:g} hours of {theme} views.",
+        f"Enjoy a peaceful {hours:g}-hour atmosphere featuring {theme}.",
+        f"Slow down with {hours:g} hours of calm {theme} scenery.",
     ]
     uses = [
         "Perfect as background while studying or working.",
-        "A calm city view for a quiet break.",
+        "A calm view for a quiet break.",
         "Enjoy the atmosphere at a comfortable volume.",
     ]
-    theme_tag, "relaxing", "relaxingvideo", "chill",
-"study", "focus", "calm", "ambient", "background",
-"nature", "scenery", "sleep", "peaceful"
-    ], 6)
+    tags = list(dict.fromkeys([
+        theme_tag, "relaxing", "relaxingvideo", "chill",
+        "study", "focus", "calm", "ambient", "background",
+        "nature", "scenery", "sleep", "peaceful",
+    ]))[:15]
+
     description = (
-        random.choice(descriptions) + "\n" + random.choice(uses)
-        + "\n\nImage credit: " + credit
+        random.choice(descriptions)
+        + "\n" + random.choice(uses)
+        + "\n\nImage credit and license:\n" + credit
         + f"\n\nVideo {video_number} of {VIDEOS_PER_RUN} in today's batch."
-        + "\n\n" + " ".join("#" + tag for tag in tags)
+        + "\n\n" + " ".join("#" + tag for tag in tags[:8])
     )
     return title, description, tags
 
@@ -298,16 +300,19 @@ def main():
         raise SystemExit("Non trovo MP3: carica almeno un file .mp3 nella cartella audio/.")
 
     state = load_state()
-    print(f"Avvio lotto: {VIDEOS_PER_RUN} video da {HOURS:g} ora/e ciascuno.", flush=True)
-    print(f"Visibilità impostata: {PRIVACY}", flush=True)
+    print(
+        f"Avvio lotto: {VIDEOS_PER_RUN} video da {HOURS:g} ora/e ciascuno. "
+        f"Visibilità: {PRIVACY}",
+        flush=True,
+    )
 
     successful = []
     for number in range(1, VIDEOS_PER_RUN + 1):
         audio_path = choose_audio(audio_files, state)
         image_path, credit, theme = choose_new_image()
-title, description, tags = make_metadata(
-    HOURS, state["titles"], credit, number, theme
-)
+        title, description, tags = make_metadata(
+            HOURS, state["titles"], credit, number, theme
+        )
 
         print(f"\n[{number}/{VIDEOS_PER_RUN}] Creo il video con audio {audio_path}...", flush=True)
         render_video(image_path, audio_path, HOURS)
@@ -315,17 +320,21 @@ title, description, tags = make_metadata(
         print(f"[{number}/{VIDEOS_PER_RUN}] Carico su YouTube...", flush=True)
         video_id = upload_video(title, description, tags)
 
-        # Salva subito dopo ogni upload riuscito, così un'interruzione
-        # non fa perdere lo stato dei video già caricati.
         state["count"] += 1
         state["titles"] = (state["titles"] + [title])[-100:]
         save_state(state)
         successful.append(video_id)
 
-        print(f"[{number}/{VIDEOS_PER_RUN}] Pubblicato: https://www.youtube.com/watch?v={video_id}", flush=True)
+        print(
+            f"[{number}/{VIDEOS_PER_RUN}] Caricato: "
+            f"https://www.youtube.com/watch?v={video_id}",
+            flush=True,
+        )
         print(f"Titolo: {title}", flush=True)
 
-    OUTPUT_FILE.unlink(missing_ok=True)
+        OUTPUT_FILE.unlink(missing_ok=True)
+        Path(image_path).unlink(missing_ok=True)
+
     print(f"\nCompletato: {len(successful)} video caricati.", flush=True)
 
 

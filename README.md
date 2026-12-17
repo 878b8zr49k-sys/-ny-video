@@ -1,34 +1,41 @@
-# NY Video - guida rapida
+# NY Video - aggiornamento Openverse
 
-## File inclusi
-- `make_and_upload.py`: crea il video e lo carica su YouTube.
-- `requirements.txt`: librerie Python.
-- `.github/workflows/daily.yml`: automazione giornaliera GitHub Actions.
-- `audio/`: carica qui almeno un MP3 (meglio due o più).
-- `state.json` e `used_ids.txt`: memoria dei video e delle immagini già usate.
+## Cosa cambia
+- Le immagini vengono cercate e scaricate automaticamente tramite API Openverse.
+- Non serve `UNSPLASH_KEY`.
+- La ricerca accetta solo risultati marcati CC0, Public Domain Mark o CC BY.
+- Nel testo del video vengono aggiunti autore, pagina originale e licenza.
+- Gli ID delle immagini già usate vengono salvati in `used_ids.txt`.
+- I temi da cercare si modificano all'inizio di `make_and_upload.py`, nella lista `IMAGE_THEMES`.
 
-## Prima di attivare
-1. Carica tutti i file e le cartelle mantenendo la struttura.
-2. Carica almeno un MP3 dentro `audio/`.
-3. In GitHub vai su Settings -> Secrets and variables -> Actions -> New repository secret.
-4. Crea questi 4 Secrets:
-   - `UNSPLASH_KEY`
-   - `YT_CLIENT_ID`
-   - `YT_CLIENT_SECRET`
-   - `YT_REFRESH_TOKEN`
-5. In Settings -> Secrets and variables -> Actions -> Variables puoi creare:
-   - `DURATION_HOURS` = `1`
-   - `PRIVACY` = `private`
+## File da sostituire
+1. `make_and_upload.py`
+2. `.github/workflows/daily.yml`
 
-## Test
-Apri Actions -> "Crea e carica video" -> Run workflow.
-Il primo test è impostato su `private`: il video non sarà pubblico.
-Controlla il risultato su YouTube Studio prima di cambiare `PRIVACY`.
+`requirements.txt`, `state.json`, `used_ids.txt` e la cartella `audio/` restano invariati.
 
-## Attenzione
-- Non inserire mai chiavi API, token o password nei file del repository.
-- Non caricare file `client_secret*.json` o token OAuth su GitHub.
-- Il video attuale usa una singola immagine statica per tutta la durata e una traccia audio in loop.
-- Assicurati di avere i diritti necessari per usare l'audio e che l'immagine rispetti i termini Unsplash.
-- La pianificazione è alle 15:00 UTC: in Italia corrisponde alle 16:00 in inverno e alle 17:00 in estate.
-- GitHub Actions può avere limiti di durata e disponibilità; un video di un'ora può richiedere tempo e spazio di elaborazione.
+## Secrets GitHub
+In Settings -> Secrets and variables -> Actions -> Repository secrets devono esserci:
+- `YT_CLIENT_ID`
+- `YT_CLIENT_SECRET`
+- `YT_REFRESH_TOKEN`
+
+Non creare più `UNSPLASH_KEY`: questa versione non la usa.
+Non condividere mai questi valori in chat o inserirli nei file.
+
+## Variables GitHub per il primo test
+In Settings -> Secrets and variables -> Actions -> Variables imposta:
+- `DURATION_HOURS` = `0.02` (circa 72 secondi)
+- `VIDEOS_PER_RUN` = `1`
+- `PRIVACY` = `private`
+
+Dopo aver controllato il video privato su YouTube Studio, si potranno ripristinare:
+- `DURATION_HOURS` = `1`
+- `VIDEOS_PER_RUN` = `6`
+- `PRIVACY` = `private` finché non decidi consapevolmente di cambiarlo.
+
+## Importante sulle licenze
+Openverse è un motore di ricerca, non il proprietario delle immagini e non garantisce che i dati di licenza siano corretti. Il programma applica un filtro prudenziale e aggiunge i crediti, ma prima di rendere un video pubblico è opportuno verificare la pagina originale e i termini della singola immagine. Anche il file audio deve essere utilizzabile su YouTube.
+
+## Pianificazione
+Il workflow parte ogni giorno alle 15:00 UTC: in Italia sono le 16:00 in inverno e le 17:00 in estate.
