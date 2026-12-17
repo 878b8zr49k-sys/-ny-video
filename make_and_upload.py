@@ -59,10 +59,68 @@ def unsplash_request(url, key):
     })
 
 
+
+# MODIFICA QUI I TEMI DELLE IMMAGINI
+IMAGE_THEMES = [
+    "New York skyline at night",
+    "rainy forest",
+    "ocean waves",
+    "mountain landscape",
+    "cozy cabin with fireplace",
+    "starry night sky",
+]
+
 def choose_new_image():
     key = os.environ.get("UNSPLASH_KEY")
     if not key:
         raise SystemExit("Manca il GitHub Secret UNSPLASH_KEY.")
+
+    used = set(USED_FILE.read_text(encoding="utf-8").split()) if USED_FILE.exists() else set()
+    theme = random.choice(IMAGE_THEMES)
+
+    for _ in range(12):
+        query = urllib.parse.urlencode({
+            "query": theme,
+            "orientation": "landscape",
+            "per_page": 30,
+            "page": random.randint(1, 10),
+        })
+        data = json.loads(unsplash_request(
+            "https://api.unsplash.com/search/photos?" + query, key
+        ).decode("utf-8"))
+
+        for photo in data.get("results", []):
+            photo_id = photo.get("id")
+            if not photo_id or photo_id in used:
+                continue
+
+            download_url = photo.get("links", {}).get("download_location")
+            if download_url:
+                unsplash_request(download_url, key)
+
+            image_url = photo.get("urls", {}).get("regular") or photo.get("urls", {}).get("raw")
+            if not image_url:
+                continue
+
+            separator = "&" if "?" in image_url else "?"
+            image_url += separator + urllib.parse.urlencode({
+                "w": 1920, "h": 1080, "fit": "crop", "auto": "format"
+            })
+            IMAGE_FILE.write_bytes(http_get(image_url))
+
+            with USED_FILE.open("a", encoding="utf-8") as file:
+                file.write(photo_id + "\n")
+
+            user = photo.get("user", {})
+            credit_name = user.get("name", "Photographer")
+            credit_link = user.get("links", {}).get("html", "https://unsplash.com")
+            photo_link = photo.get("links", {}).get("html", "https://unsplash.com")
+            credit = f"Photo by {credit_name} on Unsplash: {photo_link} (profile: {credit_link})"
+
+            return str(IMAGE_FILE), credit, theme
+
+    raise SystemExit("Non ho trovato una nuova immagine.")
+
 
     used = set(USED_FILE.read_text(encoding="utf-8").split()) if USED_FILE.exists() else set()
     searches = [
