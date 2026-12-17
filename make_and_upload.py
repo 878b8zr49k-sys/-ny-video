@@ -187,39 +187,38 @@ def choose_audio(audio_files, state):
     return current
 
 
-def make_metadata(hours, previous_titles, credit, video_number):
+def make_metadata(hours, previous_titles, credit, video_number, theme):
     adjectives = [
         "relaxing", "calm", "peaceful", "cozy",
         "soothing", "chill", "dreamy", "quiet"
     ]
-    places = [
-        "NY skyline", "New York skyline",
-        "Manhattan skyline", "NYC skyline", "New York City view"
+    theme_name = theme.title()
+theme_tag = "".join(ch for ch in theme.lower().replace(" ", "") if ch.isalnum())[:30]
     ]
 
     title = None
     for _ in range(300):
-        candidate = f"{random.choice(places)} | {hours:g}h {random.choice(adjectives)} video"
+        candidate = f"{theme_name} | {hours:g}h {random.choice(adjectives)} video"
         if candidate not in previous_titles:
             title = candidate
             break
     if title is None:
-        title = f"New York skyline | {hours:g}h relaxing video {random.randint(1000, 9999)}"
+        title = f"{theme_name} | {hours:g}h relaxing video {random.randint(1000, 9999)}"
 
     descriptions = [
-        f"Relax with {hours:g} hours of New York skyline views.",
-        f"Enjoy a peaceful {hours:g}-hour escape above the streets of New York.",
-        f"Slow down with {hours:g} hours of calm Manhattan skyline views.",
+    f"Relax with {hours:g} hours of {theme} views.",
+    f"Enjoy a peaceful {hours:g}-hour atmosphere featuring {theme}.",
+    f"Slow down with {hours:g} hours of calm {theme} scenery.",
+]
     ]
     uses = [
         "Perfect as background while studying or working.",
         "A calm city view for a quiet break.",
         "Enjoy the atmosphere at a comfortable volume.",
     ]
-    tags = random.sample([
-        "newyork", "nyskyline", "relaxing", "relaxingvideo", "chill",
-        "study", "manhattan", "nyc", "cityview", "focus", "calm",
-        "ambient", "background"
+    theme_tag, "relaxing", "relaxingvideo", "chill",
+"study", "focus", "calm", "ambient", "background",
+"nature", "scenery", "sleep", "peaceful"
     ], 6)
     description = (
         random.choice(descriptions) + "\n" + random.choice(uses)
@@ -305,10 +304,10 @@ def main():
     successful = []
     for number in range(1, VIDEOS_PER_RUN + 1):
         audio_path = choose_audio(audio_files, state)
-        image_path, credit = choose_new_image()
-        title, description, tags = make_metadata(
-            HOURS, state["titles"], credit, number
-        )
+        image_path, credit, theme = choose_new_image()
+title, description, tags = make_metadata(
+    HOURS, state["titles"], credit, number, theme
+)
 
         print(f"\n[{number}/{VIDEOS_PER_RUN}] Creo il video con audio {audio_path}...", flush=True)
         render_video(image_path, audio_path, HOURS)
