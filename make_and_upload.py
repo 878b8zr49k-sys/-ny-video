@@ -157,12 +157,8 @@ def choose_new_image():
                     f"({license_url})."
                 )
 
-                # Registra l'ID solo dopo aver scaricato correttamente il file.
-                with USED_FILE.open("a", encoding="utf-8") as file:
-                    file.write(image_id + "\n")
-
                 print(f"Immagine scelta: {title} | tema: {theme} | licenza: {license_code}", flush=True)
-                return str(image_path), credit, theme
+                return str(image_path), credit, theme, image_id
 
             except Exception as exc:
                 print(f"Download immagine non riuscito ({image_id}): {exc}", flush=True)
@@ -172,6 +168,23 @@ def choose_new_image():
         "Openverse non ha restituito immagini utilizzabili per i temi disponibili. "
         "Il workflow si ferma senza caricare questo video."
     )
+
+
+def record_used_id(image_id):
+    """Registra l'immagine solo dopo un caricamento YouTube riuscito."""
+    with USED_FILE.open("a", encoding="utf-8") as file:
+        file.write(image_id + "\n")
+
+
+def validate_youtube_secrets():
+    required = ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"]
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise SystemExit(
+            "Configurazione YouTube incompleta. Mancano questi GitHub Secrets: "
+            + ", ".join(missing)
+            + ". Aggiungili in Settings > Secrets and variables > Actions."
+        )
 
 
 def choose_audio(audio_files, state):
@@ -249,11 +262,6 @@ def render_video(image_path, audio_path, hours):
 
 
 def upload_video(title, description, tags):
-    required = ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"]
-    missing = [name for name in required if not os.environ.get(name)]
-    if missing:
-        raise SystemExit("Mancano questi GitHub Secrets: " + ", ".join(missing))
-
     credentials = Credentials(
         token=None,
         refresh_token=os.environ["YT_REFRESH_TOKEN"],
@@ -295,6 +303,9 @@ def upload_video(title, description, tags):
 
 
 def main():
+    # Verifica i secrets prima di scaricare immagini o generare video.
+    validate_youtube_secrets()
+
     audio_files = sorted(glob.glob("audio/*.mp3"))
     if not audio_files:
         raise SystemExit("Non trovo MP3: carica almeno un file .mp3 nella cartella audio/.")
@@ -309,7 +320,7 @@ def main():
     successful = []
     for number in range(1, VIDEOS_PER_RUN + 1):
         audio_path = choose_audio(audio_files, state)
-        image_path, credit, theme = choose_new_image()
+        image_path, credit, theme, image_id = choose_new_image()
         title, description, tags = make_metadata(
             HOURS, state["titles"], credit, number, theme
         )
@@ -318,7 +329,13 @@ def main():
         render_video(image_path, audio_path, HOURS)
 
         print(f"[{number}/{VIDEOS_PER_RUN}] Carico su YouTube...", flush=True)
-        video_id = upload_video(title, description, tags)
+        try:
+            video_id = upload_video(title, description, tags)
+            record_used_id(image_id)
+        finally:
+            # Rimuove i file temporanei anche se il caricamento fallisce.
+            OUTPUT_FILE.unlink(missing_ok=True)
+            Path(image_path).unlink(missing_ok=True)
 
         state["count"] += 1
         state["titles"] = (state["titles"] + [title])[-100:]
@@ -331,9 +348,6 @@ def main():
             flush=True,
         )
         print(f"Titolo: {title}", flush=True)
-
-        OUTPUT_FILE.unlink(missing_ok=True)
-        Path(image_path).unlink(missing_ok=True)
 
     print(f"\nCompletato: {len(successful)} video caricati.", flush=True)
 
