@@ -4,7 +4,7 @@ Questo progetto genera video MP4 e prepara titolo, descrizione e tag da copiare 
 
 ## Cosa fa ogni giorno
 
-Il workflow GitHub Actions parte ogni giorno alle 15:00 UTC (16:00 in Italia in inverno, 17:00 in estate). Può anche essere avviato manualmente dalla scheda Actions.
+Il workflow GitHub Actions parte ogni giorno alle 05:00 UTC (06:00 in Italia in inverno, 07:00 in estate), così i file vengono preparati in anticipo. Può anche essere avviato manualmente dalla scheda Actions.
 
 A ogni esecuzione, per impostazione predefinita:
 
@@ -12,7 +12,7 @@ A ogni esecuzione, per impostazione predefinita:
 2. Filtra i risultati per licenze CC0, Public Domain Mark e CC BY.
 3. Scarica una nuova immagine e prepara i crediti da inserire nella descrizione.
 4. Sceglie una traccia MP3 dalla cartella `audio/`; la musica viene ripetuta fino alla durata del video.
-5. Crea fino a 6 video MP4 da 1 ora ciascuno.
+5. Crea fino a 6 video MP4 da 1 ora ciascuno, con audio AAC stereo a 64 kbit/s per ridurre il peso dei file.
 6. Crea un file `video_XX_dati.txt` con titolo, descrizione, tag e informazioni sul video.
 7. Consegna i file come artifact scaricabile della run GitHub Actions.
 
@@ -24,7 +24,17 @@ A ogni esecuzione, per impostazione predefinita:
 4. Scorri fino alla sezione **Artifacts** in fondo alla pagina.
 5. Scarica `ny-video-N` ed estrai lo ZIP sul computer.
 6. Per ogni MP4, apri il file TXT con lo stesso numero e copia titolo, descrizione e tag in YouTube Studio.
-7. Carica il video manualmente e scegli la visibilità desiderata.
+7. Carica il video manualmente e, se vuoi rispettare gli orari indicati, usa la programmazione di YouTube Studio.
+
+## Orari di pubblicazione giornalieri
+
+I file TXT indicano già l'orario da assegnare a ciascun video (ora italiana, fuso `Europe/Rome`):
+
+- `video_01` e `video_02`: **15:00**.
+- `video_03` e `video_04`: **17:00**.
+- `video_05` e `video_06`: **19:00**.
+
+Questi sono promemoria per la programmazione manuale: il workflow genera i file, ma non pubblica né programma i video su YouTube.
 
 Gli artifact sono conservati per **1 giorno** per limitare lo spazio occupato. Scarica i risultati entro quel periodo.
 
@@ -39,7 +49,7 @@ Non serve creare GitHub Secrets per YouTube. La variabile `PRIVACY` non viene pi
 
 ## File del progetto
 
-- `make_videos.py`: cerca immagini, sceglie l'audio, crea MP4 e schede dati.
+- `make_videos.py`: cerca immagini, sceglie l'audio, crea MP4 più leggeri e schede dati con gli orari di pubblicazione.
 - `.github/workflows/daily.yml`: avvia la generazione e conserva i risultati come artifact.
 - `audio/`: contiene le tracce MP3.
 - `state.json`: conserva il conteggio dell'audio e gli ultimi titoli.
