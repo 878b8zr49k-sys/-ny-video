@@ -41,7 +41,6 @@ Non serve creare GitHub Secrets per YouTube. La variabile `PRIVACY` non viene pi
 
 - `make_and_upload.py`: cerca immagini, sceglie l'audio, crea MP4 e schede dati.
 - `.github/workflows/daily.yml`: avvia la generazione e conserva i risultati come artifact.
-- `requirements.txt`: documenta che non servono pacchetti Python esterni.
 - `audio/`: contiene le tracce MP3.
 - `state.json`: conserva il conteggio dell'audio e gli ultimi titoli.
 - `used_ids.txt`: evita di riutilizzare gli stessi ID immagine.
