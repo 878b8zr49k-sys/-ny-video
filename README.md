@@ -4,7 +4,7 @@ Questo progetto genera video MP4 e prepara titolo, descrizione e tag da copiare 
 
 ## Cosa fa ogni giorno
 
-Il workflow GitHub Actions parte ogni giorno alle 05:00 UTC (06:00 in Italia in inverno, 07:00 in estate), così i file vengono preparati in anticipo. Può anche essere avviato manualmente dalla scheda Actions.
+Il workflow GitHub Actions parte ogni giorno alle 00:00 UTC (01:00 in Italia in inverno, 02:00 in estate), così i file hanno molte ore per essere generati prima della prima pubblicazione. Può anche essere avviato manualmente dalla scheda Actions.
 
 A ogni esecuzione, per impostazione predefinita:
 
