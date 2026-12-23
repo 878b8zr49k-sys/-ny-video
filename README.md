@@ -8,7 +8,7 @@ Il workflow GitHub Actions parte ogni giorno alle 15:00 UTC (16:00 in Italia in 
 
 A ogni esecuzione, per impostazione predefinita:
 
-1. Cerca immagini su Openverse usando i temi definiti in `make_and_upload.py`.
+1. Cerca immagini su Openverse usando i temi definiti in `make_videos.py`.
 2. Filtra i risultati per licenze CC0, Public Domain Mark e CC BY.
 3. Scarica una nuova immagine e prepara i crediti da inserire nella descrizione.
 4. Sceglie una traccia MP3 dalla cartella `audio/`; la musica viene ripetuta fino alla durata del video.
@@ -39,7 +39,7 @@ Non serve creare GitHub Secrets per YouTube. La variabile `PRIVACY` non viene pi
 
 ## File del progetto
 
-- `make_and_upload.py`: cerca immagini, sceglie l'audio, crea MP4 e schede dati.
+- `make_videos.py`: cerca immagini, sceglie l'audio, crea MP4 e schede dati.
 - `.github/workflows/daily.yml`: avvia la generazione e conserva i risultati come artifact.
 - `audio/`: contiene le tracce MP3.
 - `state.json`: conserva il conteggio dell'audio e gli ultimi titoli.
