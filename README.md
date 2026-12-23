@@ -1,41 +1,54 @@
-# NY Video - aggiornamento Openverse
+# NY Video - generatore automatico di video pronti per YouTube
 
-## Cosa cambia
-- Le immagini vengono cercate e scaricate automaticamente tramite API Openverse.
-- Non serve `UNSPLASH_KEY`.
-- La ricerca accetta solo risultati marcati CC0, Public Domain Mark o CC BY.
-- Nel testo del video vengono aggiunti autore, pagina originale e licenza.
-- Gli ID delle immagini già usate vengono salvati in `used_ids.txt`.
-- I temi da cercare si modificano all'inizio di `make_and_upload.py`, nella lista `IMAGE_THEMES`.
+Questo progetto genera video MP4 e prepara titolo, descrizione e tag da copiare in YouTube Studio. **Non carica i video su YouTube**: il caricamento viene fatto manualmente dall'utente.
 
-## File da sostituire
-1. `make_and_upload.py`
-2. `.github/workflows/daily.yml`
+## Cosa fa ogni giorno
 
-`requirements.txt`, `state.json`, `used_ids.txt` e la cartella `audio/` restano invariati.
+Il workflow GitHub Actions parte ogni giorno alle 15:00 UTC (16:00 in Italia in inverno, 17:00 in estate). Può anche essere avviato manualmente dalla scheda Actions.
 
-## Secrets GitHub
-In Settings -> Secrets and variables -> Actions -> Repository secrets devono esserci:
-- `YT_CLIENT_ID`
-- `YT_CLIENT_SECRET`
-- `YT_REFRESH_TOKEN`
+A ogni esecuzione, per impostazione predefinita:
 
-Non creare più `UNSPLASH_KEY`: questa versione non la usa.
-Non condividere mai questi valori in chat o inserirli nei file.
+1. Cerca immagini su Openverse usando i temi definiti in `make_and_upload.py`.
+2. Filtra i risultati per licenze CC0, Public Domain Mark e CC BY.
+3. Scarica una nuova immagine e prepara i crediti da inserire nella descrizione.
+4. Sceglie una traccia MP3 dalla cartella `audio/`; la musica viene ripetuta fino alla durata del video.
+5. Crea fino a 6 video MP4 da 1 ora ciascuno.
+6. Crea un file `video_XX_dati.txt` con titolo, descrizione, tag e informazioni sul video.
+7. Consegna i file come artifact scaricabile della run GitHub Actions.
 
-## Variables GitHub per il primo test
-In Settings -> Secrets and variables -> Actions -> Variables imposta:
-- `DURATION_HOURS` = `0.02` (circa 72 secondi)
-- `VIDEOS_PER_RUN` = `1`
-- `PRIVACY` = `private`
+## Come scaricare i risultati
 
-Dopo aver controllato il video privato su YouTube Studio, si potranno ripristinare:
-- `DURATION_HOURS` = `1`
-- `VIDEOS_PER_RUN` = `6`
-- `PRIVACY` = `private` finché non decidi consapevolmente di cambiarlo.
+1. Apri la repository su GitHub.
+2. Vai su **Actions**.
+3. Apri l'ultima esecuzione completata di **Genera video pronti per YouTube**.
+4. Scorri fino alla sezione **Artifacts** in fondo alla pagina.
+5. Scarica `ny-video-N` ed estrai lo ZIP sul computer.
+6. Per ogni MP4, apri il file TXT con lo stesso numero e copia titolo, descrizione e tag in YouTube Studio.
+7. Carica il video manualmente e scegli la visibilità desiderata.
 
-## Importante sulle licenze
-Openverse è un motore di ricerca, non il proprietario delle immagini e non garantisce che i dati di licenza siano corretti. Il programma applica un filtro prudenziale e aggiunge i crediti, ma prima di rendere un video pubblico è opportuno verificare la pagina originale e i termini della singola immagine. Anche il file audio deve essere utilizzabile su YouTube.
+Gli artifact sono conservati per **1 giorno** per limitare lo spazio occupato. Scarica i risultati entro quel periodo.
 
-## Pianificazione
-Il workflow parte ogni giorno alle 15:00 UTC: in Italia sono le 16:00 in inverno e le 17:00 in estate.
+## Impostazioni facoltative
+
+In **Settings → Secrets and variables → Actions → Variables** puoi impostare:
+
+- `DURATION_HOURS`: durata di ogni video in ore. Predefinito: `1`. Valori consentiti: maggiore di 0 e fino a 12.
+- `VIDEOS_PER_RUN`: quanti video creare a ogni esecuzione. Predefinito: `6`. Valori consentiti: da 1 a 6.
+
+Non serve creare GitHub Secrets per YouTube. La variabile `PRIVACY` non viene più utilizzata.
+
+## File del progetto
+
+- `make_and_upload.py`: cerca immagini, sceglie l'audio, crea MP4 e schede dati.
+- `.github/workflows/daily.yml`: avvia la generazione e conserva i risultati come artifact.
+- `requirements.txt`: documenta che non servono pacchetti Python esterni.
+- `audio/`: contiene le tracce MP3.
+- `state.json`: conserva il conteggio dell'audio e gli ultimi titoli.
+- `used_ids.txt`: evita di riutilizzare gli stessi ID immagine.
+- `output/`: viene creata durante l'esecuzione; contiene i video e i file TXT.
+
+## Licenze e controlli
+
+Openverse è un motore di ricerca, non il proprietario delle immagini e non garantisce che i dati di licenza siano corretti. Prima di caricare un video, verifica la pagina originale e i termini della singola immagine. Verifica anche che la musica MP3 sia autorizzata per il tipo di pubblicazione che intendi fare.
+
+Il progetto non garantisce che ogni esecuzione riesca: Openverse, GitHub Actions, FFmpeg e i limiti di spazio o tempo possono causare errori. Controlla sempre la run e scarica gli artifact entro la scadenza.
