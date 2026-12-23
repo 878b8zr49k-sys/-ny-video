@@ -1,2 +1,2 @@
-google-api-python-client>=2.100.0
-google-auth>=2.23.0
+# Il generatore usa solo la libreria standard di Python.
+# FFmpeg viene installato separatamente dal workflow GitHub Actions.
