@@ -20,14 +20,11 @@ STATE_FILE = Path("state.json")
 USED_FILE = Path("used_ids.txt")
 OUTPUT_DIR = Path("output")
 
-# Cambia questi temi per modificare le immagini cercate.
+# I sei video alternano sempre New York e foresta tropicale.
+# Le ricerche privilegiano pioggia, nebbia, notte e cielo coperto.
 IMAGE_THEMES = [
-    "New York skyline at night",
-    "rainy forest landscape",
-    "ocean waves coastline",
-    "mountain landscape",
-    "cozy cabin fireplace",
-    "starry night sky",
+    "New York City rainy night skyline wet streets overcast",
+    "tropical rainforest rain mist fog dark cloudy atmosphere",
 ]
 
 
@@ -91,80 +88,94 @@ def record_used_id(image_id):
         file.write(image_id + "\n")
 
 
-def choose_new_image():
+def choose_new_image(theme):
     used = load_used_ids()
-    themes = IMAGE_THEMES[:]
-    random.shuffle(themes)
-
-    # Openverse è un indice: si accettano solo CC0, Public Domain Mark e CC BY.
     allowed_licenses = {"cc0", "pdm", "by"}
+    params = urllib.parse.urlencode({
+        "q": theme,
+        "license": ",".join(sorted(allowed_licenses)),
+        "license_type": "commercial",
+        "page_size": 50,
+        "mature": "false",
+        "filter_dead": "true",
+    })
+    api_url = "https://api.openverse.org/v1/images/?" + params
 
-    for theme in themes:
-        params = urllib.parse.urlencode({
-            "q": theme,
-            "license": ",".join(sorted(allowed_licenses)),
-            "license_type": "commercial",
-            "page_size": 20,
-            "mature": "false",
-            "filter_dead": "true",
-        })
-        api_url = "https://api.openverse.org/v1/images/?" + params
+    try:
+        payload = json.loads(http_get(api_url, timeout=45).decode("utf-8"))
+    except Exception as exc:
+        raise SystemExit(f"Ricerca Openverse non riuscita per '{theme}': {exc}")
 
-        try:
-            payload = json.loads(http_get(api_url, timeout=45).decode("utf-8"))
-        except Exception as exc:
-            print(f"Ricerca Openverse non riuscita per '{theme}': {exc}", flush=True)
+    results = payload.get("results", [])
+
+    # Premiamo pioggia, nebbia e notte; penalizziamo le immagini descritte come soleggiate.
+    def image_score(item):
+        tags = item.get("tags") or []
+        tag_text = " ".join(
+            str(tag.get("name", "")) if isinstance(tag, dict) else str(tag)
+            for tag in tags
+        )
+        text = " ".join([
+            str(item.get("title") or ""),
+            str(item.get("description") or ""),
+            tag_text,
+        ]).lower()
+        score = 0
+        for word in ("rain", "rainy", "storm", "wet", "mist", "fog", "cloudy", "overcast", "night", "dark"):
+            if word in text:
+                score += 3
+        for word in ("sunny", "sunshine", "sunlight", "blue sky", "bright sunshine", "sunset"):
+            if word in text:
+                score -= 5
+        return score
+
+    results = sorted(results, key=image_score, reverse=True)
+
+    for item in results:
+        image_id = str(item.get("id") or "")
+        license_code = str(item.get("license") or "").lower()
+        image_url = item.get("url")
+        landing_url = item.get("foreign_landing_url") or item.get("detail_url")
+        license_url = item.get("license_url")
+
+        if (
+            not image_id
+            or image_id in used
+            or license_code not in allowed_licenses
+            or not image_url
+            or not landing_url
+            or not license_url
+        ):
             continue
 
-        results = payload.get("results", [])
-        random.shuffle(results)
-
-        for item in results:
-            image_id = str(item.get("id") or "")
-            license_code = str(item.get("license") or "").lower()
-            image_url = item.get("url")
-            landing_url = item.get("foreign_landing_url") or item.get("detail_url")
-            license_url = item.get("license_url")
-
-            if (
-                not image_id
-                or image_id in used
-                or license_code not in allowed_licenses
-                or not image_url
-                or not landing_url
-                or not license_url
-            ):
+        try:
+            data = http_get(image_url, timeout=90)
+            extension = image_extension(data)
+            if not extension or len(data) < 10_000:
                 continue
 
-            try:
-                data = http_get(image_url, timeout=90)
-                extension = image_extension(data)
-                if not extension or len(data) < 10_000:
-                    continue
+            image_path = Path("openverse_image" + extension)
+            image_path.write_bytes(data)
+            creator = (item.get("creator") or "Autore non indicato").strip()
+            title = (item.get("title") or "Immagine").strip()
+            credit = (
+                f"Immagine: {title}. Autore: {creator}. "
+                f"Fonte: {landing_url}. Licenza: {license_code.upper()} "
+                f"({license_url})."
+            )
 
-                image_path = Path("openverse_image" + extension)
-                image_path.write_bytes(data)
+            print(
+                f"Immagine scelta: {title} | tema richiesto: {theme} | licenza: {license_code}",
+                flush=True,
+            )
+            return str(image_path), credit, theme, image_id
 
-                creator = (item.get("creator") or "Autore non indicato").strip()
-                title = (item.get("title") or "Immagine").strip()
-                credit = (
-                    f"Immagine: {title}. Autore: {creator}. "
-                    f"Fonte: {landing_url}. Licenza: {license_code.upper()} "
-                    f"({license_url})."
-                )
-
-                print(
-                    f"Immagine scelta: {title} | tema: {theme} | licenza: {license_code}",
-                    flush=True,
-                )
-                return str(image_path), credit, theme, image_id
-
-            except Exception as exc:
-                print(f"Download immagine non riuscito ({image_id}): {exc}", flush=True)
-                continue
+        except Exception as exc:
+            print(f"Download immagine non riuscito ({image_id}): {exc}", flush=True)
+            continue
 
     raise SystemExit(
-        "Openverse non ha restituito immagini utilizzabili. "
+        f"Openverse non ha restituito immagini utilizzabili per '{theme}'. "
         "Il workflow si ferma senza creare il video."
     )
 
@@ -303,7 +314,8 @@ def main():
 
     for number in range(1, VIDEOS_PER_RUN + 1):
         audio_path = choose_audio(audio_files, state)
-        image_path, credit, theme, image_id = choose_new_image()
+        theme = IMAGE_THEMES[(number - 1) % len(IMAGE_THEMES)]
+        image_path, credit, theme, image_id = choose_new_image(theme)
         title, description, tags = make_metadata(
             HOURS, state["titles"], credit, number, theme
         )
