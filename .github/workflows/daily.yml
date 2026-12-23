@@ -1,10 +1,10 @@
 name: Genera video pronti per YouTube
 
 on:
-  # Avvia la generazione al mattino: 05:00 UTC (06:00 in inverno, 07:00 in estate in Italia).
+  # Avvia la generazione al mattino: 00:00 UTC (01:00 in inverno, 02:00 in estate in Italia).
   # I video sono destinati alla programmazione manuale alle 15:00, 17:00 e 19:00.
   schedule:
-    - cron: "0 5 * * *"
+    - cron: "0 0 * * *"
   workflow_dispatch:
 
 permissions:
