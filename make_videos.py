@@ -244,14 +244,24 @@ def render_video(image_path, audio_path, hours, output_path):
         "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
         "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
         "-crf", "28", "-pix_fmt", "yuv420p", "-r", "1",
-        "-c:a", "aac", "-b:a", "128k",
+        "-c:a", "aac", "-b:a", "64k",
         "-shortest", "-movflags", "+faststart",
         str(output_path),
     ]
     subprocess.run(command, check=True)
 
 
-def write_metadata(path, title, description, tags, theme, audio_path, hours):
+def publication_time(video_number):
+    # Orari locali italiani; la programmazione effettiva si imposta manualmente su YouTube Studio.
+    if video_number <= 2:
+        return "15:00"
+    if video_number <= 4:
+        return "17:00"
+    return "19:00"
+
+
+def write_metadata(path, title, description, tags, theme, audio_path, hours, video_number):
+    scheduled_time = publication_time(video_number)
     content = (
         f"TITOLO\n{title}\n\n"
         f"DESCRIZIONE\n{description}\n\n"
@@ -262,6 +272,8 @@ def write_metadata(path, title, description, tags, theme, audio_path, hours):
         f"Durata prevista: {hours:g} ora/e\n"
         f"Audio utilizzato: {Path(audio_path).name}\n"
         f"Categoria suggerita: Musica\n"
+        f"ORARIO DI PUBBLICAZIONE: {scheduled_time} (ora italiana, Europe/Rome)\n"
+        f"Programma manualmente questo orario in YouTube Studio.\n"
         f"Visibilità: scegli tu in YouTube Studio\n"
     )
     path.write_text(content, encoding="utf-8")
@@ -308,7 +320,7 @@ def main():
             render_video(image_path, audio_path, HOURS, video_path)
             write_metadata(
                 metadata_path, title, description, tags,
-                theme, audio_path, HOURS,
+                theme, audio_path, HOURS, number,
             )
         finally:
             Path(image_path).unlink(missing_ok=True)
