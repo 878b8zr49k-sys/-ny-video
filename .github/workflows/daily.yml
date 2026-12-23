@@ -27,6 +27,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Controlla la sintassi Python
+        run: python -m py_compile make_videos.py
+
       - name: Installa FFmpeg
         run: |
           sudo apt-get update
