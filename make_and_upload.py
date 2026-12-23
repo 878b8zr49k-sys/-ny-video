@@ -7,28 +7,20 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload
-
-# Configurazione tramite GitHub Actions Variables.
+# Impostazioni modificabili tramite GitHub Actions Variables.
 HOURS = float(os.getenv("DURATION_HOURS", "1"))
-PRIVACY = os.getenv("PRIVACY", "private")
 VIDEOS_PER_RUN = int(os.getenv("VIDEOS_PER_RUN", "6"))
-VIDEOS_PER_AUDIO = 3
 
 if not 0 < HOURS <= 12:
     raise SystemExit("DURATION_HOURS deve essere > 0 e <= 12.")
-if PRIVACY not in {"private", "unlisted", "public"}:
-    raise SystemExit("PRIVACY deve essere private, unlisted oppure public.")
 if not 1 <= VIDEOS_PER_RUN <= 6:
     raise SystemExit("VIDEOS_PER_RUN deve essere compreso tra 1 e 6.")
 
 STATE_FILE = Path("state.json")
 USED_FILE = Path("used_ids.txt")
-OUTPUT_FILE = Path("out.mp4")
+OUTPUT_DIR = Path("output")
 
-# Modifica questa lista per cambiare le immagini cercate.
+# Cambia questi temi per modificare le immagini cercate.
 IMAGE_THEMES = [
     "New York skyline at night",
     "rainy forest landscape",
@@ -64,7 +56,7 @@ def http_get(url, headers=None, timeout=90):
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "NYVideoAutomation/1.0 (Openverse API client)",
+            "User-Agent": "NYVideoGenerator/1.0 (Openverse API client)",
             **(headers or {}),
         },
     )
@@ -77,7 +69,7 @@ def image_extension(data):
         return ".jpg"
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return ".png"
-    if data.startswith((b"RIFF",)) and data[8:12] == b"WEBP":
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return ".webp"
     if data.startswith((b"GIF87a", b"GIF89a")):
         return ".gif"
@@ -94,13 +86,17 @@ def load_used_ids():
     }
 
 
+def record_used_id(image_id):
+    with USED_FILE.open("a", encoding="utf-8") as file:
+        file.write(image_id + "\n")
+
+
 def choose_new_image():
     used = load_used_ids()
     themes = IMAGE_THEMES[:]
     random.shuffle(themes)
 
     # Openverse è un indice: si accettano solo CC0, Public Domain Mark e CC BY.
-    # Sono escluse licenze non commerciali, NoDerivatives e ShareAlike.
     allowed_licenses = {"cc0", "pdm", "by"}
 
     for theme in themes:
@@ -157,7 +153,10 @@ def choose_new_image():
                     f"({license_url})."
                 )
 
-                print(f"Immagine scelta: {title} | tema: {theme} | licenza: {license_code}", flush=True)
+                print(
+                    f"Immagine scelta: {title} | tema: {theme} | licenza: {license_code}",
+                    flush=True,
+                )
                 return str(image_path), credit, theme, image_id
 
             except Exception as exc:
@@ -165,33 +164,16 @@ def choose_new_image():
                 continue
 
     raise SystemExit(
-        "Openverse non ha restituito immagini utilizzabili per i temi disponibili. "
-        "Il workflow si ferma senza caricare questo video."
+        "Openverse non ha restituito immagini utilizzabili. "
+        "Il workflow si ferma senza creare il video."
     )
-
-
-def record_used_id(image_id):
-    """Registra l'immagine solo dopo un caricamento YouTube riuscito."""
-    with USED_FILE.open("a", encoding="utf-8") as file:
-        file.write(image_id + "\n")
-
-
-def validate_youtube_secrets():
-    required = ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"]
-    missing = [name for name in required if not os.environ.get(name)]
-    if missing:
-        raise SystemExit(
-            "Configurazione YouTube incompleta. Mancano questi GitHub Secrets: "
-            + ", ".join(missing)
-            + ". Aggiungili in Settings > Secrets and variables > Actions."
-        )
 
 
 def choose_audio(audio_files, state):
     current = state["audio"]
     count = state["count"]
 
-    if current not in audio_files or count >= VIDEOS_PER_AUDIO:
+    if current not in audio_files or count >= 3:
         alternatives = [item for item in audio_files if item != current]
         current = random.choice(alternatives or audio_files)
         count = 0
@@ -207,16 +189,24 @@ def make_metadata(hours, previous_titles, credit, video_number, theme):
         "soothing", "chill", "dreamy", "quiet",
     ]
     theme_name = theme.title()
-    theme_tag = "".join(ch for ch in theme.lower().replace(" ", "") if ch.isalnum())[:30]
+    theme_tag = "".join(
+        ch for ch in theme.lower().replace(" ", "") if ch.isalnum()
+    )[:30]
 
     title = None
     for _ in range(300):
-        candidate = f"{theme_name} | {hours:g}h {random.choice(adjectives)} video"
+        candidate = (
+            f"{theme_name} | {hours:g}h "
+            f"{random.choice(adjectives)} video"
+        )
         if candidate not in previous_titles:
             title = candidate
             break
     if title is None:
-        title = f"{theme_name} | {hours:g}h relaxing video {random.randint(1000, 9999)}"
+        title = (
+            f"{theme_name} | {hours:g}h relaxing video "
+            f"{random.randint(1000, 9999)}"
+        )
 
     descriptions = [
         f"Relax with {hours:g} hours of {theme} views.",
@@ -244,7 +234,7 @@ def make_metadata(hours, previous_titles, credit, video_number, theme):
     return title, description, tags
 
 
-def render_video(image_path, audio_path, hours):
+def render_video(image_path, audio_path, hours, output_path):
     seconds = int(hours * 3600)
     command = [
         "ffmpeg", "-y",
@@ -256,68 +246,49 @@ def render_video(image_path, audio_path, hours):
         "-crf", "28", "-pix_fmt", "yuv420p", "-r", "1",
         "-c:a", "aac", "-b:a", "128k",
         "-shortest", "-movflags", "+faststart",
-        str(OUTPUT_FILE),
+        str(output_path),
     ]
     subprocess.run(command, check=True)
 
 
-def upload_video(title, description, tags):
-    credentials = Credentials(
-        token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN"],
-        token_uri="https://oauth2.googleapis.com/token",
-        client_id=os.environ["YT_CLIENT_ID"],
-        client_secret=os.environ["YT_CLIENT_SECRET"],
-        scopes=["https://www.googleapis.com/auth/youtube.upload"],
+def write_metadata(path, title, description, tags, theme, audio_path, hours):
+    content = (
+        f"TITOLO\n{title}\n\n"
+        f"DESCRIZIONE\n{description}\n\n"
+        f"TAG (da copiare nel campo tag di YouTube Studio)\n"
+        f"{', '.join(tags)}\n\n"
+        f"INFORMAZIONI\n"
+        f"Tema: {theme}\n"
+        f"Durata prevista: {hours:g} ora/e\n"
+        f"Audio utilizzato: {Path(audio_path).name}\n"
+        f"Categoria suggerita: Musica\n"
+        f"Visibilità: scegli tu in YouTube Studio\n"
     )
-    youtube = build("youtube", "v3", credentials=credentials, cache_discovery=False)
-    body = {
-        "snippet": {
-            "title": title,
-            "description": description,
-            "tags": tags,
-            "categoryId": "10",
-        },
-        "status": {
-            "privacyStatus": PRIVACY,
-            "selfDeclaredMadeForKids": False,
-        },
-    }
-    request = youtube.videos().insert(
-        part="snippet,status",
-        body=body,
-        media_body=MediaFileUpload(
-            str(OUTPUT_FILE),
-            mimetype="video/mp4",
-            chunksize=8 * 1024 * 1024,
-            resumable=True,
-        ),
-    )
-
-    response = None
-    while response is None:
-        status, response = request.next_chunk()
-        if status:
-            print(f"Caricamento YouTube: {int(status.progress() * 100)}%", flush=True)
-    return response["id"]
+    path.write_text(content, encoding="utf-8")
 
 
 def main():
-    # Verifica i secrets prima di scaricare immagini o generare video.
-    validate_youtube_secrets()
-
     audio_files = sorted(glob.glob("audio/*.mp3"))
     if not audio_files:
-        raise SystemExit("Non trovo MP3: carica almeno un file .mp3 nella cartella audio/.")
+        raise SystemExit(
+            "Non trovo MP3: carica almeno un file .mp3 nella cartella audio/."
+        )
 
     state = load_state()
+    OUTPUT_DIR.mkdir(exist_ok=True)
+
+    # Elimina eventuali risultati precedenti se lo script viene eseguito localmente.
+    for old_file in OUTPUT_DIR.iterdir():
+        if old_file.is_file():
+            old_file.unlink()
+
     print(
-        f"Avvio lotto: {VIDEOS_PER_RUN} video da {HOURS:g} ora/e ciascuno. "
-        f"Visibilità: {PRIVACY}",
+        f"Avvio generazione: {VIDEOS_PER_RUN} video da {HOURS:g} ora/e ciascuno.",
         flush=True,
     )
 
     successful = []
+
     for number in range(1, VIDEOS_PER_RUN + 1):
         audio_path = choose_audio(audio_files, state)
         image_path, credit, theme, image_id = choose_new_image()
@@ -325,31 +296,39 @@ def main():
             HOURS, state["titles"], credit, number, theme
         )
 
-        print(f"\n[{number}/{VIDEOS_PER_RUN}] Creo il video con audio {audio_path}...", flush=True)
-        render_video(image_path, audio_path, HOURS)
+        video_path = OUTPUT_DIR / f"video_{number:02d}.mp4"
+        metadata_path = OUTPUT_DIR / f"video_{number:02d}_dati.txt"
 
-        print(f"[{number}/{VIDEOS_PER_RUN}] Carico su YouTube...", flush=True)
+        print(
+            f"\n[{number}/{VIDEOS_PER_RUN}] Creo {video_path.name}...",
+            flush=True,
+        )
+
         try:
-            video_id = upload_video(title, description, tags)
-            record_used_id(image_id)
+            render_video(image_path, audio_path, HOURS, video_path)
+            write_metadata(
+                metadata_path, title, description, tags,
+                theme, audio_path, HOURS,
+            )
         finally:
-            # Rimuove i file temporanei anche se il caricamento fallisce.
-            OUTPUT_FILE.unlink(missing_ok=True)
             Path(image_path).unlink(missing_ok=True)
+
+        # L'immagine viene segnata come usata solo dopo aver creato il video.
+        record_used_id(image_id)
 
         state["count"] += 1
         state["titles"] = (state["titles"] + [title])[-100:]
         save_state(state)
-        successful.append(video_id)
+        successful.append(video_path.name)
 
-        print(
-            f"[{number}/{VIDEOS_PER_RUN}] Caricato: "
-            f"https://www.youtube.com/watch?v={video_id}",
-            flush=True,
-        )
+        print(f"[{number}/{VIDEOS_PER_RUN}] Creato: {video_path}", flush=True)
         print(f"Titolo: {title}", flush=True)
 
-    print(f"\nCompletato: {len(successful)} video caricati.", flush=True)
+    print(
+        f"\nCompletato: {len(successful)} video pronti in '{OUTPUT_DIR}'.",
+        flush=True,
+    )
+    print("Scarica l'artifact GitHub Actions per ottenere video e schede dati.")
 
 
 if __name__ == "__main__":
