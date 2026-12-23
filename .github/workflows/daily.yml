@@ -1,4 +1,4 @@
-name: Crea e carica video
+name: Genera video pronti per YouTube
 
 on:
   # Ogni giorno alle 15:00 UTC (16:00 in Italia in inverno, 17:00 in estate).
@@ -14,37 +14,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  create-and-upload:
+  generate-videos:
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
     steps:
       - name: Scarica il repository
         uses: actions/checkout@v4
-        with:
-          persist-credentials: true
 
       - name: Installa Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
 
       - name: Installa FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      - name: Installa librerie Python
-        run: pip install -r requirements.txt
-
-      - name: Crea e carica i video
+      - name: Genera video e schede dati
         env:
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           DURATION_HOURS: ${{ vars.DURATION_HOURS || '1' }}
-          PRIVACY: ${{ vars.PRIVACY || 'private' }}
           VIDEOS_PER_RUN: ${{ vars.VIDEOS_PER_RUN || '6' }}
         run: python make_and_upload.py
 
@@ -55,6 +45,16 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add state.json used_ids.txt
           if ! git diff --cached --quiet; then
-            git commit -m "Aggiorna stato video automatici"
+            git commit -m "Aggiorna stato generazione video"
             git push
           fi
+
+      - name: Prepara i video da scaricare
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ny-video-${{ github.run_number }}
+          path: output/
+          if-no-files-found: warn
+          retention-days: 1
+          compression-level: 0
