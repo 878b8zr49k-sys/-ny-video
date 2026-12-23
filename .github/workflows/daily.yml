@@ -36,7 +36,7 @@ jobs:
         env:
           DURATION_HOURS: ${{ vars.DURATION_HOURS || '1' }}
           VIDEOS_PER_RUN: ${{ vars.VIDEOS_PER_RUN || '6' }}
-        run: python make_and_upload.py
+        run: python make_videos.py
 
       - name: Salva lo stato nel repository
         if: always()
